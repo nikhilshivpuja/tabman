@@ -512,6 +512,14 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === 'local' && changes.settings) {
+    ensureReady()
+      .then(() => reconcileTabs({ pruneMissing: true }))
+      .catch(() => {});
+  }
+});
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   const replyAsync = (promiseFn, errorShape = (err) => ({ success: false, error: err.message })) => {
     let settled = false;

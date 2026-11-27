@@ -290,6 +290,15 @@ window.addEventListener('tabman:tabchange', (e) => {
   }
 });
 
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== 'local' || !changes.settings?.newValue) return;
+  const next = changes.settings.newValue;
+  if (document.activeElement !== fields.ignoredUrls) {
+    fields.ignoredUrls.value = (next.ignoredUrls || []).join('\n');
+  }
+  refreshTrackedTabs();
+});
+
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')

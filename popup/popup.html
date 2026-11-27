@@ -6,15 +6,91 @@
   <title>Tabman</title>
   <link rel="stylesheet" href="../styles/shared.css">
   <style>
-    body { width: 280px; padding: 12px; }
-    h1 { margin: 0 0 12px; font-size: 16px; }
+    body { width: 320px; padding: 12px; }
+    h1 { margin: 0 0 4px; font-size: 16px; }
+    .subtitle { margin: 0 0 12px; }
+    .site-card {
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    .site-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .site-host {
+      font-size: 13px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pill {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+    .pill.tracked {
+      background: rgba(91, 141, 239, 0.2);
+      color: var(--accent);
+    }
+    .pill.ignored {
+      background: rgba(154, 160, 166, 0.2);
+      color: var(--muted);
+    }
+    .site-url {
+      font-size: 11px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-bottom: 8px;
+    }
+    .site-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .site-actions .btn {
+      width: 100%;
+      justify-content: space-between;
+      font-size: 12px;
+      padding: 6px 10px;
+    }
+    .rule-hint {
+      font-size: 11px;
+      color: var(--muted);
+      margin-left: 8px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 140px;
+    }
     .links { display: flex; flex-direction: column; gap: 8px; }
     .links .btn { justify-content: center; width: 100%; }
   </style>
 </head>
 <body>
   <h1>Tabman</h1>
-  <p class="muted">Archive idle tabs automatically.</p>
+  <p class="muted subtitle">Archive idle tabs automatically.</p>
+
+  <section id="site-card" class="site-card" hidden>
+    <div class="site-header">
+      <span id="site-host" class="site-host"></span>
+      <span id="site-pill" class="pill"></span>
+    </div>
+    <div id="site-url" class="site-url"></div>
+    <div id="site-actions" class="site-actions"></div>
+    <div id="site-feedback" class="status" hidden></div>
+  </section>
+
   <nav class="links">
     <button type="button" class="btn primary" data-tab="archive">Open Archive</button>
     <button type="button" class="btn" data-tab="settings">Settings</button>
