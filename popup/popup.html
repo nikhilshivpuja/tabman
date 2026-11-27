@@ -9,15 +9,16 @@
     body { width: 280px; padding: 12px; }
     h1 { margin: 0 0 12px; font-size: 16px; }
     .links { display: flex; flex-direction: column; gap: 8px; }
-    .links a.btn { text-align: center; text-decoration: none; }
+    .links .btn { justify-content: center; width: 100%; }
   </style>
 </head>
 <body>
   <h1>Tabman</h1>
   <p class="muted">Archive idle tabs automatically.</p>
   <nav class="links">
-    <a class="btn primary" href="../archive/archive.html" target="_blank">Open Archive</a>
-    <a class="btn" href="../settings/settings.html" target="_blank">Settings</a>
+    <button type="button" class="btn primary" data-tab="archive">Open Archive</button>
+    <button type="button" class="btn" data-tab="settings">Settings</button>
   </nav>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>

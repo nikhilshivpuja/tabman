@@ -3,38 +3,161 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tabman Archive</title>
+  <title>Tabman</title>
   <link rel="stylesheet" href="../styles/shared.css">
   <link rel="stylesheet" href="archive.css">
+  <link rel="stylesheet" href="../settings/settings.css">
 </head>
 <body>
   <header class="header">
-    <h1>Tabman Archive</h1>
-    <nav class="nav-links">
-      <a href="../settings/settings.html">Settings</a>
+    <h1>Tabman</h1>
+    <nav class="tab-bar" role="tablist" aria-label="Tabman sections">
+      <button type="button" class="tab-btn active" role="tab" id="tab-btn-archive" data-tab="archive" aria-selected="true" aria-controls="panel-archive">Archive</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-btn-settings" data-tab="settings" aria-selected="false" aria-controls="panel-settings">Settings</button>
     </nav>
   </header>
 
   <main class="container">
-    <section class="toolbar card">
-      <input type="search" id="search" placeholder="Search title, URL, group, snippet..." aria-label="Search archives">
-      <select id="domain-filter" aria-label="Filter by domain">
-        <option value="">All domains</option>
-      </select>
-      <div class="actions">
-        <button id="export-btn" type="button">Export to file</button>
-        <button id="import-btn" type="button">Import from file</button>
+    <section id="panel-archive" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-archive">
+      <section class="toolbar card">
+        <input type="search" id="search" placeholder="Search title, URL, group, snippet..." aria-label="Search archives">
+        <select id="domain-filter" aria-label="Filter by domain">
+          <option value="">All domains</option>
+        </select>
+        <div class="actions">
+          <button id="export-btn" type="button">Export to file</button>
+          <button id="import-btn" type="button">Import from file</button>
+        </div>
+      </section>
+
+      <div id="sync-banner" class="card sync-banner" hidden>
+        <span id="sync-banner-text">Cross-device sync folder needs permission after browser restart.</span>
+        <div class="sync-banner-actions">
+          <button type="button" id="reauth-sync-btn" class="primary">Re-authorize sync</button>
+          <button type="button" id="relink-sync-btn">Choose folder</button>
+        </div>
+      </div>
+
+      <div id="schedule-info" class="card schedule-info muted" hidden></div>
+      <div id="stats" class="muted"></div>
+      <div id="bulk-bar" class="card bulk-bar" hidden>
+        <div class="bulk-bar-left">
+          <label class="checkbox-label">
+            <input type="checkbox" id="select-all">
+            <span>Select all</span>
+          </label>
+          <span id="selected-count" class="muted">0 selected</span>
+        </div>
+        <div class="bulk-bar-actions">
+          <button type="button" id="bulk-open-remove" class="primary" disabled>Open &amp; remove</button>
+          <button type="button" id="bulk-delete" class="danger" disabled>Delete</button>
+          <button type="button" id="clear-selection" hidden>Clear</button>
+        </div>
+      </div>
+      <div id="archive-list"></div>
+      <div id="empty-state" class="card muted" hidden>
+        No archived tabs yet. Idle tabs will appear here after they are archived.
+      </div>
+
+      <div id="floating-bulk-bar" class="card floating-bulk-bar" hidden aria-live="polite">
+        <span id="floating-selected-count" class="floating-count">0 selected</span>
+        <div class="bulk-bar-actions">
+          <button type="button" id="floating-select-all">Select all</button>
+          <button type="button" id="floating-open-remove" class="primary">Open &amp; remove</button>
+          <button type="button" id="floating-delete" class="danger">Delete</button>
+          <button type="button" id="floating-clear">Clear</button>
+        </div>
       </div>
     </section>
 
-    <div id="schedule-info" class="card schedule-info muted" hidden></div>
-    <div id="stats" class="muted"></div>
-    <div id="archive-list"></div>
-    <div id="empty-state" class="card muted" hidden>
-      No archived tabs yet. Idle tabs will appear here after they are archived.
-    </div>
+    <section id="panel-settings" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-settings" hidden>
+      <section class="card">
+        <h2>Archiving</h2>
+        <div class="form-row">
+          <label for="idle-days">Archive tabs unused for (days)</label>
+          <input type="number" id="idle-days" min="0" max="365" step="any" value="2">
+          <p class="muted">Tabman captures each opened page immediately and deletes its tracking entry if you close the tab manually. If you haven't revisited the tab for this many days, Tabman closes the tab and keeps its entry in your searchable Archive. Checks run every 15 minutes, on browser startup, and when you save settings.</p>
+        </div>
+
+        <div class="form-row">
+          <label for="ignored-urls">Home / ignored URLs (one per line)</label>
+          <textarea id="ignored-urls" rows="3" placeholder="https://www.google.com/&#10;ntp.msn.com&#10;https://my-dashboard.local/*"></textarea>
+          <p class="muted">Default browser new-tab pages (<code>edge://newtab</code>, <code>chrome://newtab</code>, <code>about:blank</code>) are always ignored. Add any custom home page URL, domain, or prefix with <code>*</code> to ignore it as well.</p>
+        </div>
+
+        <div class="actions">
+          <button type="button" id="archive-now" class="primary">Archive now</button>
+          <button type="button" id="archive-test" class="danger">Test: archive all tracked tabs</button>
+        </div>
+        <p class="muted">Archive now runs the idle check immediately using the days setting above. Test mode archives every tracked tab regardless of idle time.</p>
+        <div id="archive-status" class="status" hidden></div>
+      </section>
+
+      <section class="card">
+        <h2>Tracked tabs preview</h2>
+        <p class="muted">Each open tab entry is captured when opened and resets its idle timer when revisited. Closing a tab manually deletes its tracking entry. Works across all currently open browser windows and open Edge Workspaces.</p>
+        <div class="actions">
+          <button type="button" id="capture-open-tabs" class="primary">Capture all open tabs</button>
+          <button type="button" id="refresh-tracked">Refresh list</button>
+          <button type="button" id="reset-tracking">Reset tracking data</button>
+        </div>
+        <div id="tracked-status" class="status" hidden></div>
+        <div id="tracked-list" class="tracked-list muted">Loading...</div>
+      </section>
+
+      <section class="card">
+        <h2>AI summary (optional)</h2>
+        <div class="form-row inline">
+          <input type="checkbox" id="ai-enabled">
+          <label for="ai-enabled">Enable AI summaries when archiving</label>
+        </div>
+        <div class="form-row">
+          <label for="ai-provider">Provider</label>
+          <select id="ai-provider">
+            <option value="openai">OpenAI</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="gemini">Google Gemini</option>
+            <option value="azure">Azure OpenAI</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="api-key">API key</label>
+          <input type="password" id="api-key" placeholder="sk-..." autocomplete="off">
+        </div>
+        <div class="form-row" id="azure-fields" hidden>
+          <label for="azure-endpoint">Azure endpoint</label>
+          <input type="url" id="azure-endpoint" placeholder="https://your-resource.openai.azure.com">
+          <label for="azure-deployment" style="margin-top:8px;display:block">Deployment name</label>
+          <input type="text" id="azure-deployment" placeholder="gpt-4o-mini">
+        </div>
+        <div class="form-row">
+          <label for="ai-model">Model (optional)</label>
+          <input type="text" id="ai-model" placeholder="Default: gpt-4o-mini">
+        </div>
+        <div class="actions">
+          <button type="button" id="validate-key">Validate API key</button>
+        </div>
+        <div id="ai-status" class="status" hidden></div>
+        <p class="muted">Without a valid key, archived tabs use the first 3 lines of page content instead.</p>
+      </section>
+
+      <section class="card">
+        <h2>Cross-device sync</h2>
+        <p class="muted">Choose a cloud-synced folder (e.g. OneDrive or Dropbox) once on each device. Tabman automatically merges and writes <code>tabman-archive.json</code> after archiving, on startup, and when you open Tabman.</p>
+        <div class="actions">
+          <button type="button" id="pick-folder">Choose sync folder</button>
+        </div>
+        <div id="sync-status" class="status" hidden></div>
+      </section>
+
+      <div class="actions">
+        <button type="button" id="save-settings" class="primary">Save settings</button>
+      </div>
+      <div id="save-status" class="status" hidden></div>
+    </section>
   </main>
 
   <script type="module" src="archive.js"></script>
+  <script type="module" src="../settings/settings.js"></script>
 </body>
 </html>

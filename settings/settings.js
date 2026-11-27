@@ -1,10 +1,18 @@
 import { getSettings, saveSettings, pickSyncDirectory } from '../lib/storage.js';
-import { validateApiKey, getDefaultModel } from '../lib/ai.js';
-import { formatDateTime, formatRelativeTime } from '../lib/constants.js';
+import { validateApiKey, getDefaultModel, getAllDefaultModels } from '../lib/ai.js';
+import { DEFAULT_SETTINGS, formatDateTime, formatRelativeTime } from '../lib/constants.js';
 import { TAB_GROUP_COLORS } from '../lib/tab-context.js';
+
+const API_KEY_PLACEHOLDERS = {
+  openai: 'sk-...',
+  openrouter: 'sk-or-v1-...',
+  gemini: 'AIza...',
+  azure: 'Azure API key',
+};
 
 const fields = {
   idleDays: document.getElementById('idle-days'),
+  ignoredUrls: document.getElementById('ignored-urls'),
   aiEnabled: document.getElementById('ai-enabled'),
   aiProvider: document.getElementById('ai-provider'),
   apiKey: document.getElementById('api-key'),
@@ -16,6 +24,7 @@ const fields = {
 async function loadSettings() {
   const settings = await getSettings();
   fields.idleDays.value = settings.idleDays;
+  fields.ignoredUrls.value = (settings.ignoredUrls || []).join('\n');
   fields.aiEnabled.checked = settings.aiEnabled;
   fields.aiProvider.value = settings.aiProvider;
   fields.apiKey.value = settings.apiKey || '';
@@ -25,12 +34,15 @@ async function loadSettings() {
   fields.azureEndpoint.value = stored.azureEndpoint || '';
   fields.azureDeployment.value = stored.azureDeployment || '';
 
-  toggleAzureFields();
+  updateProviderUi();
   refreshTrackedTabs();
 }
 
-function toggleAzureFields() {
-  document.getElementById('azure-fields').hidden = fields.aiProvider.value !== 'azure';
+function updateProviderUi() {
+  const provider = fields.aiProvider.value;
+  document.getElementById('azure-fields').hidden = provider !== 'azure';
+  fields.apiKey.placeholder = API_KEY_PLACEHOLDERS[provider] || 'API key';
+  fields.aiModel.placeholder = `Default: ${getDefaultModel(provider)}`;
 }
 
 function showStatus(el, message, type = 'info') {
@@ -39,13 +51,41 @@ function showStatus(el, message, type = 'info') {
   el.hidden = false;
 }
 
+async function sendRuntimeMessage(payload) {
+  try {
+    return await chrome.runtime.sendMessage(payload);
+  } catch (err) {
+    const msg = err?.message || 'Background worker unavailable';
+    if (msg.includes('message channel closed') || msg.includes('Receiving end does not exist')) {
+      return {
+        success: false,
+        error: 'Background worker restarted or timed out. Click Reload on Tabman in edge://extensions and try again.',
+      };
+    }
+    return { success: false, error: msg };
+  }
+}
+
 async function collectSettings() {
+  const rawDays = fields.idleDays.value.trim();
+  const parsedDays = Number(rawDays);
+  const idleDays =
+    rawDays !== '' && Number.isFinite(parsedDays)
+      ? Math.max(0, parsedDays)
+      : DEFAULT_SETTINGS.idleDays;
+
+  const ignoredUrls = fields.ignoredUrls.value
+    .split(/[\n,]+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
   const settings = {
-    idleDays: Math.max(0, Number(fields.idleDays.value) || 2),
+    idleDays,
+    ignoredUrls,
     aiEnabled: fields.aiEnabled.checked,
     aiProvider: fields.aiProvider.value,
     apiKey: fields.apiKey.value.trim(),
-    aiModel: fields.aiModel.value.trim() || getDefaultModel(fields.aiProvider.value),
+    aiModel: fields.aiModel.value.trim(),
   };
 
   await chrome.storage.local.set({
@@ -61,14 +101,14 @@ function formatLastActive(t) {
     return `${formatRelativeTime(t.lastAccessedAt)} (${formatDateTime(t.lastAccessedAt)})`;
   }
   if (t.trackedSince != null) {
-    return `Never switched to — tracking since ${formatRelativeTime(t.trackedSince)}`;
+    return `${formatRelativeTime(t.trackedSince)} (${formatDateTime(t.trackedSince)})`;
   }
-  return 'Not tracked yet — switch to this tab once';
+  return 'Not tracked yet';
 }
 
 function formatIdleStatus(t) {
   if (!t.tracked) return 'Pending';
-  if (t.neverActivated) return `${t.idleDays}d since tracking`;
+  if (t.pinned) return 'Pinned (kept)';
   return t.eligible ? 'Ready' : `${t.idleDays}d idle`;
 }
 
@@ -86,9 +126,16 @@ function formatTabContext(t) {
 
 async function refreshTrackedTabs() {
   const listEl = document.getElementById('tracked-list');
+  if (!listEl) return;
   listEl.textContent = 'Loading...';
 
-  const response = await chrome.runtime.sendMessage({ action: 'getTrackedTabs' });
+  const response = await sendRuntimeMessage({ action: 'getTrackedTabs' });
+
+  if (response?.error) {
+    listEl.textContent = `Error loading tracked tabs: ${response.error}`;
+    return;
+  }
+
   const tabs = response?.tabs || [];
 
   if (tabs.length === 0) {
@@ -105,7 +152,7 @@ async function refreshTrackedTabs() {
           <span class="muted tab-id">#${t.tabId}</span><br>
           <span class="muted">${escapeHtml(t.url)}</span><br>
           ${formatTabContext(t)}<br>
-          <span class="muted">Last active: ${formatLastActive(t)}</span>
+          <span class="muted">Last visited: ${formatLastActive(t)} · ${t.snippetCaptured ? 'Context saved' : 'No snippet yet'}</span>
         </div>
         <div class="${t.eligible ? 'eligible' : 'waiting'}">
           ${formatIdleStatus(t)}
@@ -122,7 +169,7 @@ async function runArchive({ force = false } = {}) {
 
   await saveSettings(await collectSettings());
 
-  const response = await chrome.runtime.sendMessage({ action: 'archiveNow', force });
+  const response = await sendRuntimeMessage({ action: 'archiveNow', force });
 
   if (!response?.success) {
     showStatus(statusEl, response?.error || 'Archive failed', 'error');
@@ -139,17 +186,23 @@ async function runArchive({ force = false } = {}) {
 }
 
 document.getElementById('save-settings').addEventListener('click', async () => {
+  const saveStatus = document.getElementById('save-status');
   const settings = await collectSettings();
   await saveSettings(settings);
 
-  const response = await chrome.runtime.sendMessage({ action: 'archiveNow', force: false });
-  let msg = 'Settings saved.';
-  if (response?.success && response.archived?.length > 0) {
-    msg += ` Archived ${response.archived.length} idle tab(s).`;
-    refreshTrackedTabs();
+  const response = await sendRuntimeMessage({ action: 'archiveNow', force: false });
+  if (!response?.success) {
+    showStatus(saveStatus, `Settings saved, but archive check failed: ${response?.error || 'unknown error'}`, 'error');
+    return;
   }
 
-  showStatus(document.getElementById('save-status'), msg, 'success');
+  let msg = 'Settings saved.';
+  if (response.archived?.length > 0) {
+    msg += ` Archived ${response.archived.length} idle tab(s).`;
+  }
+
+  refreshTrackedTabs();
+  showStatus(saveStatus, msg, 'success');
 });
 
 document.getElementById('archive-now').addEventListener('click', () => runArchive({ force: false }));
@@ -158,14 +211,34 @@ document.getElementById('archive-test').addEventListener('click', async () => {
   await runArchive({ force: true });
 });
 
+document.getElementById('capture-open-tabs').addEventListener('click', async () => {
+  const statusEl = document.getElementById('tracked-status');
+  showStatus(statusEl, 'Capturing open tabs...', 'info');
+  const response = await sendRuntimeMessage({ action: 'reconcileTabs' });
+  if (!response?.success) {
+    showStatus(statusEl, response?.error || 'Could not capture open tabs.', 'error');
+    return;
+  }
+  const winLabel = response.windowCount === 1 ? 'window' : 'windows';
+  showStatus(
+    statusEl,
+    `Tracking ${response.trackedCount} open tab(s) across ${response.windowCount} open ${winLabel} (${response.newlyAddedCount} newly added).`,
+    'success'
+  );
+  await refreshTrackedTabs();
+});
+
 document.getElementById('refresh-tracked').addEventListener('click', refreshTrackedTabs);
 
 document.getElementById('reset-tracking').addEventListener('click', async () => {
   if (!confirm('Clear all tab activity tracking? Archives are not deleted. Tabs will be re-tracked as you switch to them.')) return;
-  const response = await chrome.runtime.sendMessage({ action: 'resetTracking' });
+  const statusEl = document.getElementById('archive-status');
+  const response = await sendRuntimeMessage({ action: 'resetTracking' });
   if (response?.success) {
-    showStatus(document.getElementById('archive-status'), 'Tracking cleared. Switch to tabs you use — only those will get a last-active time.', 'success');
+    showStatus(statusEl, 'Tracking cleared. Open tabs re-captured with fresh timestamps.', 'success');
     refreshTrackedTabs();
+  } else {
+    showStatus(statusEl, response?.error || 'Could not reset tracking.', 'error');
   }
 });
 
@@ -189,7 +262,13 @@ document.getElementById('validate-key').addEventListener('click', async () => {
   }
 });
 
-fields.aiProvider.addEventListener('change', toggleAzureFields);
+fields.aiProvider.addEventListener('change', () => {
+  const currentModel = fields.aiModel.value.trim();
+  if (getAllDefaultModels().includes(currentModel)) {
+    fields.aiModel.value = '';
+  }
+  updateProviderUi();
+});
 
 document.getElementById('pick-folder').addEventListener('click', async () => {
   const statusEl = document.getElementById('sync-status');
@@ -202,6 +281,12 @@ document.getElementById('pick-folder').addEventListener('click', async () => {
     );
   } catch (err) {
     if (err.name !== 'AbortError') showStatus(statusEl, err.message, 'error');
+  }
+});
+
+window.addEventListener('tabman:tabchange', (e) => {
+  if (e.detail?.tab === 'settings') {
+    refreshTrackedTabs();
   }
 });
 
